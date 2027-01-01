@@ -1,3 +1,4 @@
+"use client"
 import { Button } from "@/components/ui/button";
 import {
   Sidebar,
@@ -5,59 +6,70 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarHeader,
+  useSidebar,
 } from "@/components/ui/sidebar"
-import { SignInButton, useAuth, useUser } from "@clerk/nextjs";
-import { Moon, Sun, User2, Zap } from "lucide-react";
+import { SignInButton, useUser } from "@clerk/nextjs";
+import { MessageSquare, Moon, Plus, Settings, Sun, Trash2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import Image from "next/image";
-import UsageCreditProgress from "./UsageCreditProgress";
-import { collection, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/config/FirebaseConfig";
 import { useContext, useEffect, useState } from "react";
 import moment from "moment/moment";
 import Link from "next/link";
-import ProfileModal from './ProfileModal'
-import { doc, updateDoc } from 'firebase/firestore';
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import axios from "axios";
 import { AiSelectedModelContext } from "@/context/AiSelectedModelContext";
-import PricingModel from "./PricingModel";
-import AiModelList from '@/shared/AiModelList'
+import { toast } from "sonner";
 
 export function AppSidebar() {
   const { theme, setTheme } = useTheme();
   const { user } = useUser();
+  const { state } = useSidebar();
+  const isCollapsed = state === 'collapsed';
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeChatId = searchParams.get('chatId');
+
   const [chatHistory, setChatHistory] = useState([]);
-  const [freeMsgCount, setFreeMsgCount] = useState(0);
-  const { aiSelectedModels, setAiSelectedModels, messages, setMessages } = useContext(AiSelectedModelContext);
-  const { has } = useAuth();
-  const [profileOpen, setProfileOpen] = useState(false);
-  // const paidUser = has({ plan: 'unlimited_plan' });
+  const { chatListVersion } = useContext(AiSelectedModelContext);
 
   useEffect(() => {
-    user && GetChatHistory();
-  }, [user])
-
-  useEffect(() => {
-    GetRemainingTokenMsgs();
-  }, [messages])
+    if (user) {
+      GetChatHistory();
+    } else {
+      setChatHistory([]);
+    }
+  }, [user, chatListVersion]);
 
   const GetChatHistory = async () => {
-    const q = query(collection(db, "chatHistory"), where("userEmail", "==", user?.primaryEmailAddress?.emailAddress));
-    const querySnapshot = await getDocs(q);
+    try {
+      const res = await axios.get('/api/chat-history');
+      setChatHistory(res?.data?.chats ?? []);
+    } catch (err) {
+      console.error('Failed to load chat history', err);
+    }
+  }
 
-    querySnapshot.forEach((doc) => {
-      console.log(doc.id, doc.data());
-      setChatHistory(prev => [...prev, doc.data()])
-    })
+  const handleDeleteChat = async (e, chatId) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      await axios.delete(`/api/chat-history/${encodeURIComponent(chatId)}`);
+      setChatHistory((prev) => prev.filter((c) => c.chatId !== chatId));
+      toast.success('Chat deleted');
+      if (activeChatId === chatId) {
+        router.push('/');
+      }
+    } catch (err) {
+      console.error('Failed to delete chat', err);
+      toast.error('Failed to delete chat');
+    }
   }
 
   const GetLastUserMessageFromChat = (chat) => {
-
-    const allMessages = Object.values(chat.messages).flat();
-    const userMessages = allMessages.filter(msg => msg.role == 'user');
-
-    const lastUserMsg = userMessages[userMessages.length - 1]?.content || null;
-
+    const allMessages = Object.values(chat.messages || {}).flat();
+    const userMessages = allMessages.filter(msg => msg.role === 'user');
+    const lastUserMsg = userMessages[userMessages.length - 1]?.content || 'Untitled chat';
     const lastUpdated = chat.lastUpdated || Date.now();
     const formattedDate = moment(lastUpdated).fromNow();
 
@@ -68,114 +80,133 @@ export function AppSidebar() {
     };
   };
 
-  const GetRemainingTokenMsgs = async () => {
-    const result = await axios.post('/api/user-remaining-msg', { token: 0 });
-    console.log(result);
-    setFreeMsgCount(result?.data?.remainingToken);
-  }
-
   return (
-    <Sidebar>
+    <Sidebar collapsible="icon">
       <SidebarHeader>
-        <div className="p-3">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-3">
-              <Image src={'/logo.svg'} alt="Logo" width={60} height={60}
-                className="w-[40px] h-[40px]"
-              />
-              <h2 className="font-bold text-xl">OmniFuse AI</h2>
-            </div>
-            <div>
-              {theme == 'light' ? <Button variant={'ghost'} onClick={() => setTheme('dark')}><Sun /></Button>
-                : <Button variant={'ghost'} onClick={() => setTheme('light')}><Moon /></Button>}
-            </div>
+        <div className={isCollapsed ? "flex flex-col items-center gap-2 py-2" : "p-3"}>
+          <div className={`flex items-center ${isCollapsed ? 'flex-col gap-2' : 'justify-between'}`}>
+            <Link href='/' className="flex items-center gap-2.5" title="OmniFuse AI">
+              <Image src={'/logo.svg'} alt="Logo" width={32} height={32} className="w-8 h-8 shrink-0" />
+              {!isCollapsed && (
+                <h2 className="font-bold text-lg tracking-tight truncate">OmniFuse AI</h2>
+              )}
+            </Link>
+
+            {!isCollapsed && (
+              <Button
+                variant={'ghost'}
+                size={'icon'}
+                className="h-8 w-8"
+                onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+                title='Toggle theme'
+              >
+                {theme === 'light' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </Button>
+            )}
           </div>
-          {user ?
-            <Link href={'/'}>
-              <Button className='mt-7 w-full' size="lg">+ New Chat</Button>
-            </Link> :
-            <SignInButton>
-              <Button className='mt-7 w-full' size="lg">+ New Chat</Button>
-            </SignInButton>}
+
+          {user ? (
+            <Link href={'/'} className={isCollapsed ? '' : 'block mt-4'}>
+              <Button
+                className={isCollapsed ? 'h-9 w-9 p-0 rounded-xl' : 'w-full rounded-xl'}
+                size={isCollapsed ? 'icon' : 'default'}
+                title='New Chat'
+              >
+                <Plus className="h-4 w-4" />
+                {!isCollapsed && <span className="ml-1.5">New Chat</span>}
+              </Button>
+            </Link>
+          ) : (
+            <SignInButton mode="modal">
+              <Button
+                className={isCollapsed ? 'h-9 w-9 p-0 rounded-xl' : 'mt-4 w-full rounded-xl'}
+                size={isCollapsed ? 'icon' : 'default'}
+                title='New Chat'
+              >
+                <Plus className="h-4 w-4" />
+                {!isCollapsed && <span className="ml-1.5">New Chat</span>}
+              </Button>
+            </SignInButton>
+          )}
         </div>
       </SidebarHeader>
 
       <SidebarContent>
         <SidebarGroup>
-          <div className={'p-3'}>
-            <h2 className="font-bold text-lg">Chat</h2>
-            {!user && <p className="text-sm text-gray-400">Sign in to Start</p>}
+          {isCollapsed ? (
+            <div className="flex flex-col items-center gap-1.5 py-2">
+              {chatHistory.slice(0, 8).map((chat) => {
+                const summary = GetLastUserMessageFromChat(chat);
+                const isActive = activeChatId === chat.chatId;
+                return (
+                  <Link href={'/?chatId=' + chat.chatId} key={chat.chatId} title={summary.message}>
+                    <Button
+                      variant={isActive ? 'secondary' : 'ghost'}
+                      size="icon"
+                      className="h-9 w-9 rounded-xl"
+                    >
+                      <MessageSquare className="h-4 w-4" />
+                    </Button>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={'px-3 py-2'}>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 px-2">
+                Recent Chats
+              </h2>
+              {!user && <p className="text-xs text-muted-foreground px-2">Sign in to save chats.</p>}
 
-            {chatHistory.map((chat, index) => (
-              <Link href={'?chatId=' + chat.chatId} key={index} className="">
-                <div className="hover:bg-gray-100 p-3 cursor-pointer">
-                  <h2 className="text-sm text-gray-400">{GetLastUserMessageFromChat(chat).lastMsgDate}</h2>
-                  <h2 className="text-lg line-clamp-1">{GetLastUserMessageFromChat(chat).message}</h2>
-                </div>
-                <hr className="my-1" />
-              </Link>
-            ))}
+              {user && chatHistory.length === 0 && (
+                <p className="text-xs text-muted-foreground px-2">No saved chats yet.</p>
+              )}
 
-          </div>
+              <div className="space-y-1">
+                {chatHistory.map((chat) => {
+                  const summary = GetLastUserMessageFromChat(chat);
+                  const isActive = activeChatId === chat.chatId;
+                  return (
+                    <Link href={'/?chatId=' + chat.chatId} key={chat.chatId} className="block group">
+                      <div className={`px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition-colors ${isActive ? 'bg-muted font-medium' : 'hover:bg-muted/60'}`}>
+                        <div className="min-w-0 flex-1">
+                          <h2 className="text-sm line-clamp-1">{summary.message}</h2>
+                          <h2 className="text-[11px] text-muted-foreground">{summary.lastMsgDate}</h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteChat(e, chat.chatId)}
+                          className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-opacity p-1 rounded-md hover:bg-background"
+                          title="Delete chat"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter>
-        <div className="p-3 mb-10">
-          {!user ? <SignInButton mode="modal">
-            <Button className={'w-full'} size={'lg'}>Sign In / Sign Up</Button>
-          </SignInButton>
-            :
-            <div>
-              {!has({ plan: 'unlimited_plan' }) &&
-                <div>
-                  <UsageCreditProgress remainingToken={freeMsgCount} />
-                  <PricingModel>
-                    <Button className={'w-full mb-3'} onClick={async () => {
-                      // upgrade handler: update Clerk publicMetadata via server API, then update Firestore and enable premium models locally
-                      if (!user?.primaryEmailAddress?.emailAddress) return;
-                      const email = user.primaryEmailAddress.emailAddress;
-                      try {
-                        // call server API to update Clerk metadata
-                        await fetch('/api/upgrade-plan', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ email })
-                        });
-
-                        // update Firestore user doc
-                        const userRef = doc(db, 'users', email);
-                        await updateDoc(userRef, { plan: 'unlimited_plan' });
-
-                        // enable premium models in selection and ensure a default modelId is set
-                        setAiSelectedModels(prev => {
-                          const updated = { ...prev };
-                          AiModelList.forEach(m => {
-                            const key = m.model;
-                            const defaultId = m.subModel?.[0]?.id ?? null;
-                            updated[key] = {
-                              ...(updated[key] ?? {}),
-                              enable: true,
-                              modelId: updated[key]?.modelId ?? defaultId
-                            };
-                          });
-                          return updated;
-                        });
-
-                        // open profile to show updated plan
-                        setProfileOpen(true);
-                      } catch (err) {
-                        console.error('Upgrade failed', err);
-                      }
-                    }}><Zap /> Upgrade Plan </Button>
-                  </PricingModel>
-                </div>}
-              <Button className="flex" variant={'ghost'} onClick={() => setProfileOpen(true)}>
-                <User2 /> <h2>Settings</h2>
-              </Button>
-              <ProfileModal open={profileOpen} onOpenChange={setProfileOpen} />
-            </div>
-          }
+        <div className={isCollapsed ? "flex justify-center py-2 border-t" : "p-3 border-t"}>
+          <Link href='/settings' className={isCollapsed ? '' : 'block'} title='Settings'>
+            <Button
+              size={isCollapsed ? 'icon' : 'default'}
+              className={
+                isCollapsed
+                  ? `h-9 w-9 rounded-xl ${pathname === '/settings' ? 'bg-muted' : ''}`
+                  : `w-full justify-start gap-2 rounded-xl ${pathname === '/settings' ? 'bg-muted font-medium' : ''}`
+              }
+              variant={'ghost'}
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+              {!isCollapsed && <span>Settings</span>}
+            </Button>
+          </Link>
         </div>
       </SidebarFooter>
     </Sidebar>

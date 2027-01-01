@@ -1,10 +1,5 @@
-export const DefaultModel =
-{
-    "GPT": { "modelId": "gpt-4.1-mini", enable: true },
-    "Gemini": { "modelId": "gemini-2.5-flash-lite", enable: true },
-    "DeepSeek": { "modelId": "DeepSeek-R1", enable: true }
-    // "Mistral": { "modelId": "mistral-medium-2505" },
-    // "Grok": { "modelId": "grok-3-mini" },
-    // "Cohere": { "modelId": "cohere-command-a" },
-    // "Llama": { "modelId": "Llama-3.3-70B-Instruct" }
-}
+export const DefaultModel = {
+  "GPT": { "modelId": "openai/gpt-4.1-mini", enable: true },
+  "Gemini": { "modelId": "google/gemma-4-26b-a4b-it:free", enable: true },
+  "DeepSeek": { "modelId": "deepseek/deepseek-v4.1-flash-1214", enable: true },
+};

@@ -1,91 +1,107 @@
 "use client"
 import React, { useEffect, useState } from 'react'
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "./_components/AppSidebar"
 import { ThemeProvider as NextThemesProvider } from "next-themes"
 import AppHeader from './_components/AppHeader'
+import ResearchNotebook from './_components/ResearchNotebook'
 import { useUser } from '@clerk/nextjs'
-import { doc, getDoc, setDoc } from 'firebase/firestore'
-import { db } from '@/config/FirebaseConfig'
 import { DefaultModel } from '@/shared/AiModelsShared'
 import { AiSelectedModelContext } from '@/context/AiSelectedModelContext'
 import { UserDetailContext } from '@/context/UserDetailContext'
-import { updateDoc } from 'firebase/firestore';
 
 function Provider({
   children,
   ...props
 }) {
-
   const { user } = useUser();
   const [aiSelectedModels, setAiSelectedModels] = useState(DefaultModel);
   const [userDetail, setUserDetail] = useState();
   const [messages, setMessages] = useState({});
+  const [chatListVersion, setChatListVersion] = useState(0);
+  const [notebookOpen, setNotebookOpen] = useState(false);
+  const [activeSourcesCount, setActiveSourcesCount] = useState(0);
+  const [memoriesCount, setMemoriesCount] = useState(0);
+
+  const refreshChatList = () => setChatListVersion((v) => v + 1);
 
   useEffect(() => {
     if (user) {
       CreateNewUser();
+    } else {
+      setUserDetail(undefined);
+      setActiveSourcesCount(0);
+      setMemoriesCount(0);
     }
-  }, [user])
+  }, [user]);
 
   useEffect(() => {
-    if (user && aiSelectedModels) {
+    if (user && userDetail && aiSelectedModels) {
       updateAiModelSelectionPref();
     }
   }, [aiSelectedModels, user]);
 
   const updateAiModelSelectionPref = async () => {
     if (!user?.primaryEmailAddress?.emailAddress) return;
-    const docRef = doc(db, "users", user?.primaryEmailAddress?.emailAddress);
-    await updateDoc(docRef, {
-      selectedModelPref: aiSelectedModels
-    });
+    try {
+      await fetch('/api/user', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ selectedModelPref: aiSelectedModels })
+      });
+    } catch (err) {
+      console.error('Failed to update model preferences', err);
+    }
   };
 
   const CreateNewUser = async () => {
-    //If user exist?
-    const userRef = doc(db, "users", user?.primaryEmailAddress?.emailAddress);
-    const userSnap = await getDoc(userRef);
-
-    if (userSnap.exists()) {
-      console.log('Existing User');
-      const userInfo = userSnap.data();
-      setAiSelectedModels(userInfo?.selectedModelPref ?? DefaultModel);
-      setUserDetail(userInfo);
-      return;
-    }
-
-    else {
-      const userData = {
-        name: user?.fullName,
-        email: user?.primaryEmailAddress?.emailAddress,
-        createdAt: new Date(),
-        remainingMsg: 5,
-        plan: 'Free',
-        credits: 1000
+    try {
+      const res = await fetch('/api/user', { method: 'POST' });
+      if (!res.ok) return;
+      const { user: userInfo, isNew } = await res.json();
+      if (userInfo) {
+        if (!isNew && userInfo.selectedModelPref) {
+          setAiSelectedModels(userInfo.selectedModelPref);
+        }
+        setUserDetail(userInfo);
       }
-      await setDoc(userRef, userData);
-      console.log('New User Data Saved');
-      setUserDetail(userData);
+    } catch (err) {
+      console.error('Failed to load/create user', err);
     }
-
-  }
+  };
 
   return (
-    <NextThemesProvider {...props}
+    <NextThemesProvider
+      {...props}
       attribute="class"
       defaultTheme="system"
       enableSystem
       disableTransitionOnChange
     >
-      <UserDetailContext.Provider value={{userDetail, setUserDetail}}>
-        <AiSelectedModelContext.Provider value={{ aiSelectedModels, setAiSelectedModels, messages, setMessages }}>
+      <UserDetailContext.Provider value={{ userDetail, setUserDetail }}>
+        <AiSelectedModelContext.Provider
+          value={{
+            aiSelectedModels,
+            setAiSelectedModels,
+            messages,
+            setMessages,
+            chatListVersion,
+            refreshChatList,
+            notebookOpen,
+            setNotebookOpen,
+            activeSourcesCount,
+            setActiveSourcesCount,
+            memoriesCount,
+            setMemoriesCount,
+          }}
+        >
           <SidebarProvider>
             <AppSidebar />
-
-            <div className='w-full'>
-              <AppHeader />{children}
+            <div className='w-full min-w-0 flex flex-col'>
+              <AppHeader />
+              {children}
             </div>
+            <ResearchNotebook />
           </SidebarProvider>
         </AiSelectedModelContext.Provider>
       </UserDetailContext.Provider>
